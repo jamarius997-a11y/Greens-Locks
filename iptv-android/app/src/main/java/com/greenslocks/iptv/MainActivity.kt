@@ -1105,6 +1105,17 @@ private fun AppState.AppBody() {
         if (!p.archive) { toast("Catch-up isn't available for this programme"); return }
         playNow(catchUpEntry(ch, p), true)
     }
+    /** Replay from the start of the programme that was on [minutes] ago, when the provider keeps an archive for it. */
+    fun jumpBack(minutes: Int) {
+        val e = current?.takeIf { it.isLiveNow } ?: return
+        val t = System.currentTimeMillis() - minutes * 60_000L
+        val prog = epg.firstOrNull { it.start <= t && t < it.stop }
+        when {
+            prog == null -> toast("No guide data from $minutes minutes ago")
+            !prog.archive -> toast("Catch-up isn't available that far back")
+            else -> playNow(catchUpEntry(e, prog), true)
+        }
+    }
     fun openTrailer(id: String?) {
         if (id.isNullOrBlank()) return
         val url = if (id.startsWith("http")) id else "https://www.youtube.com/watch?v=$id"
@@ -1801,6 +1812,10 @@ private fun AppState.AppBody() {
                     if (curProg?.archive == true) {
                         add(MenuItem("↺ Restart “${curProg.title}” (catch-up)") { playNow(catchUpEntry(e, curProg), true) })
                     }
+                    if (epg.any { it.archive }) {
+                        add(MenuItem("↶ What was on 30 minutes ago (catch-up)") { jumpBack(30) })
+                        add(MenuItem("↶ What was on 1 hour ago (catch-up)") { jumpBack(60) })
+                    }
                     add(MenuItem("Stream format: ${if (liveTs) "TS" else "HLS"}  (switch if a channel won't play)", close = false) {
                         liveTs = !liveTs; store.setFlag("liveTs", liveTs); reloadTick++
                     })
@@ -2248,8 +2263,9 @@ private fun AppState.AppBody() {
                         if (player.isPlaying) player.pause() else player.play(); true
                     }
                     Key.MediaRewind -> {
-                        if (isLive && !player.isCurrentMediaItemSeekable) toast("This stream can't be rewound")
-                        else player.seekTo((player.currentPosition - if (isLive) 15_000 else Dimens.skipBack * 3000L).coerceAtLeast(0))
+                        if (isLive && !player.isCurrentMediaItemSeekable) {
+                            if (epg.any { it.archive }) jumpBack(30) else toast("This stream can't be rewound")
+                        } else player.seekTo((player.currentPosition - if (isLive) 15_000 else Dimens.skipBack * 3000L).coerceAtLeast(0))
                         true
                     }
                     Key.MediaFastForward -> {
@@ -2257,6 +2273,7 @@ private fun AppState.AppBody() {
                         true
                     }
                     Key.Menu -> { showOptions = true; true }
+                    Key(android.view.KeyEvent.KEYCODE_LAST_CHANNEL) -> if (isLive) { lastChannel(); true } else false
                     else -> false
                 }
             }
