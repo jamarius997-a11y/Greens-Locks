@@ -111,6 +111,14 @@ class MainActivity : ComponentActivity() {
         WatchNext.publish(this)
     }
 
+    // On a 2 GB TV box the system asks apps to give memory back before it starts killing things; artwork is the easy part to drop.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+        }
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (PipState.ready) enterPip()
@@ -286,6 +294,7 @@ private class AppState(val ctx: Context, val scope: kotlinx.coroutines.Coroutine
     var panelChannels by mutableStateOf(emptyList<Entry>())
     var autoNext by mutableStateOf(store.flag("autoNext", true))
     var matchFps by mutableStateOf(store.flag("matchFps", true))
+    var statsOverlay by mutableStateOf(store.flag("statsOverlay", false))
     var subSize by mutableIntStateOf(store.int("subSize", 1))
     var liveTs by mutableStateOf(store.flag("liveTs", true))
     var sortMode by mutableIntStateOf(store.int("sortMode", 0))
@@ -1142,7 +1151,7 @@ private fun AppState.AppBody() {
         textIdx = store.int("text", 1); uiIdx = store.int("ui", 1); animIdx = store.int("anim", 0); startIdx = store.int("start", 0).coerceIn(0, START_NAMES.lastIndex)
         sortAz = store.flag("sortAz", false); showHidden = store.flag("showHidden", false)
         lockAdult = store.flag("lockAdult", true); autoNext = store.flag("autoNext", true)
-        matchFps = store.flag("matchFps", true); liveTs = store.flag("liveTs", true)
+        matchFps = store.flag("matchFps", true); liveTs = store.flag("liveTs", true); statsOverlay = store.flag("statsOverlay", false)
         bufferMode = store.int("buffer", 1); maxRes = store.int("maxRes", 0).coerceIn(0, MAX_RES.lastIndex); resizeIdx = store.int("resize", 0).coerceIn(0, RESIZES.lastIndex)
         subSize = store.int("subSize", 1); sortMode = store.int("sortMode", 0)
         LayoutPrefs.load(store); zapStrip = store.flag("zapStrip", false); mergeDupes = store.flag("mergeDupes", true)
@@ -1900,6 +1909,7 @@ private fun AppState.AppBody() {
                     choices = BUFFERS, selected = bufferMode, onPick = { i -> bufferMode = i; store.setInt("buffer", i); layoutTick++ }),
                 SettingItem("Maximum video quality", MAX_RES[maxRes], "Lower it if 4K channels stutter; only helps streams that offer a smaller version",
                     choices = MAX_RES, selected = maxRes, onPick = { i -> maxRes = i; store.setInt("maxRes", i); layoutTick++ }),
+                toggle("Stats overlay", "Show resolution, buffer, dropped frames and free memory over the video", statsOverlay) { statsOverlay = !statsOverlay; store.setFlag("statsOverlay", statsOverlay) },
                 toggle("Match frame rate", "Switch the TV to the video's frame rate", matchFps) { matchFps = !matchFps; store.setFlag("matchFps", matchFps) },
                 toggle("Auto-play next episode", "Start the next episode when one ends", autoNext) { autoNext = !autoNext; store.setFlag("autoNext", autoNext) },
                 SettingItem("Preferred audio language", LANG_NAMES[audioLang.coerceIn(0, LANG_NAMES.lastIndex)], "Picked automatically when a stream offers it",
@@ -2345,6 +2355,7 @@ private fun AppState.AppBody() {
                 val behindLive = if (isLive && player.currentLiveOffset != C.TIME_UNSET) (player.currentLiveOffset / 1000).toInt() else 0
                 val sleepLeft = if (sleepAt > 0) ((sleepAt - now) / 60_000 + 1).toInt().coerceAtLeast(1) else 0
                 PlayerSurface(player, false, resizeMode, Modifier.fillMaxSize().background(Color.Black), SUB_SCALES[subSize])
+                StatsOverlay(player, statsOverlay)
                 if (numBuffer.isNotEmpty()) {
                     Text(
                         numBuffer, Modifier.align(Alignment.TopEnd).padding(40.dp),
